@@ -371,7 +371,7 @@ hedges_effects_by_project <- ggplot(all_stats_wide, aes(x = jittered_x, y = hedg
     breaks = unique(all_stats_wide$base_x),
     labels = unique(all_stats_wide$project_letter)
   ) +
-  scale_y_continuous(limits = c(-3, 6)) +
+  scale_y_continuous(limits = c(-8, 6)) +
   labs(
     x = "pCS",
     y = "Effect Size (Hedge's g)",
@@ -2583,12 +2583,15 @@ set(shapley_long_signed, j = "project_letter", value = factor(shapley_long_signe
 set(shapley_long_signed, j = "component", value = factor(shapley_long_signed$component,
                                                          levels = c("Control stability", "Treatment response", "Variance inflation")))
 
+comparison_dt[, project_letter_plot := factor(as.character(project_letter),
+                                              levels = levels(shapley_long_signed$project_letter))]
+
 p_shapley_signed <- ggplot(shapley_long_signed, aes(x = phi, y = project_letter, fill = component)) +
   geom_col(position = "stack", width = 0.7) +
   geom_point(
     data = comparison_dt,
     aes(x = total_shrinkage_fixed, 
-        y = factor(as.character(project_letter), levels = levels(shapley_long_signed$project_letter)), 
+        y = project_letter_plot, 
         fill = "Total shrinkage", shape = "Total shrinkage"),
     inherit.aes = FALSE,
     size = 2.5,

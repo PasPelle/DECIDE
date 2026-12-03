@@ -438,7 +438,7 @@ combined_heatmap_pooled <- ggplot(plot_data_pooled,
   facet_wrap(~ expl_effect_size_class, ncol = 3) +
   # coord_equal() +
   # coord_fixed(ratio = 2.6) +
-  labs(title = NULL, x = "Effect Size Shrinkage", y = NULL) +
+  labs(title = NULL, x = "Effect Size Reduction", y = NULL) +
   theme_prism() +
   theme(
     axis.text.x = element_text(angle = 45, hjust = 1, size = 9),
@@ -812,7 +812,7 @@ pr_scatter <- ggplot(overall_pr, aes(x = mean_recall, y = mean_precision)) +
     seed = 42,
     nudge_y = overall_pr$nudge_y 
   ) +
-  geom_abline(slope = 1, intercept = 0, linetype = "dashed", alpha = 0.15) +
+  # geom_abline(slope = 1, intercept = 0, linetype = "dashed", alpha = 0.15) +
   scale_x_continuous(limits = c(0, 1), labels = scales::percent) +
   scale_y_continuous(
     limits = c(-0.05, 1.15),                  
@@ -1032,72 +1032,72 @@ cat("Smallest n underlying any reported cell:", min_cell_n, "\n")
 
 # Criteria landscape: FPR vs PR -------------------------------------------
 
-# setDT(overall_pr)
-# setDT(pr_pooled_data)
-# 
-# # Merge PR with FPR 
-# criteria_landscape <- merge(
-#   overall_pr,
-#   pr_pooled_data,
-#   by.x = "criterion",
-#   by.y = "Criterion",
-#   all.x = TRUE
-# )
-# 
-# setnames(criteria_landscape, "mean_FPR", "fpr")
-# 
-# criteria_landscape_plot <- ggplot(
-#   criteria_landscape,
-#   aes(x = fpr, y = mean_recall)
-# ) +
-#   geom_point(
-#     aes(size = mean_precision),
-#     shape = 21,
-#     fill = "#6C6C6C",
-#     # colour = "black",
-#     # stroke = 0.2,
-#     alpha = 0.9
-#   ) +
-#   ggrepel::geom_text_repel(
-#     aes(label = criterion_clean),
-#     size = 4,
-#     max.overlaps = Inf,
-#     box.padding = 0,
-#     point.padding = 17,
-#     show.legend = FALSE
-#   ) +
-#   scale_x_continuous(
-#     limits = c(0, 0.75),
-#     labels = percent_format(accuracy = 1)
-#   ) +
-#   scale_y_continuous(
-#     limits = c(0, 1),
-#     labels = percent_format(accuracy = 1)
-#   ) +
-#   scale_size_continuous(
-#     range = c(3, 10),
-#     labels = percent_format(accuracy = 1),
-#     name = "Precision"
-#   ) +
-#   scale_shape_manual(
-#     values = c(`FALSE` = 16, `TRUE` = 17),
-#     name = NULL
-#   ) +
-#   labs(
-#     title = NULL, # "Replication criteria by operating characteristics",
-#     # subtitle = "x = false positive propensity (99% shrinkage), y = sensitivity (recall at 0–20% shrinkage)",
-#     x = "False positive propensity (99% shrinkage)",
-#     y = "Sensitivity (recall at 0–20% shrinkage)"
-#   ) +
-#   theme_prism() +
-#   theme(
-#     legend.position = "right",
-#     legend.title = element_text(size = 14, face = "bold"),
-#     plot.title = element_text(face = "bold")
-#   )
-#   
-# 
-# print(criteria_landscape_plot)
+setDT(overall_pr)
+setDT(pr_pooled_data)
+
+# Merge PR with FPR
+criteria_landscape <- merge(
+  overall_pr,
+  pr_pooled_data,
+  by.x = "criterion",
+  by.y = "Criterion",
+  all.x = TRUE
+)
+
+setnames(criteria_landscape, "mean_FPR", "fpr")
+
+criteria_landscape_plot <- ggplot(
+  criteria_landscape,
+  aes(x = fpr, y = mean_recall)
+) +
+  geom_point(
+    aes(size = mean_precision),
+    shape = 21,
+    fill = "#6C6C6C",
+    # colour = "black",
+    # stroke = 0.2,
+    alpha = 0.9
+  ) +
+  ggrepel::geom_text_repel(
+    aes(label = criterion_clean),
+    size = 4,
+    max.overlaps = Inf,
+    box.padding = 0,
+    point.padding = 17,
+    show.legend = FALSE
+  ) +
+  scale_x_continuous(
+    limits = c(0, 0.75),
+    labels = percent_format(accuracy = 1)
+  ) +
+  scale_y_continuous(
+    limits = c(0, 1),
+    labels = percent_format(accuracy = 1)
+  ) +
+  scale_size_continuous(
+    range = c(3, 10),
+    labels = percent_format(accuracy = 1),
+    name = "Precision"
+  ) +
+  scale_shape_manual(
+    values = c(`FALSE` = 16, `TRUE` = 17),
+    name = NULL
+  ) +
+  labs(
+    title = NULL, # "Replication criteria by operating characteristics",
+    # subtitle = "x = false positive propensity (99% shrinkage), y = sensitivity (recall at 0–20% shrinkage)",
+    x = "False positive propensity (99% shrinkage)",
+    y = "Sensitivity (recall at 0–20% shrinkage)"
+  ) +
+  theme_prism() +
+  theme(
+    legend.position = "right",
+    legend.title = element_text(size = 14, face = "bold"),
+    plot.title = element_text(face = "bold")
+  )
+
+
+print(criteria_landscape_plot)
 # 
 # ggsave(
 #   filename = file.path(save_dir, paste0("criteria_landscape_", dataset_name, ".png")),

@@ -2123,6 +2123,9 @@ es_dt <- combined_decide_retrospective_iv_effectsize_ci_wide
 # Create a Standard Error column from the CI
 es_dt$multi_lab_se <- (es_dt$ci_upper_confirmatory - es_dt$ci_lower_confirmatory) / 3.92
 
+# Dataset indicator for the meta-regression (G in the Methods equation):
+# G = 1 for pCS (DECIDE), G = 0 for eCS (retrospective, reference group).
+es_dt[, G := as.numeric(dataset == "DECIDE")]   # 1 = DECIDE (pCS), 0 = retrospective (eCS)
 
 # Create the meta-analysis object
 m_gen <- metagen(TE = multi_lab_es,         # The Multi-lab effect size
@@ -2134,10 +2137,10 @@ m_gen <- metagen(TE = multi_lab_es,         # The Multi-lab effect size
                  random = TRUE          # Fixed effects are the datasets, random effects the single projects
                  )                    
 
-# Run Meta-regression with the 2 datasets as a Fixed Effect
+# Run Meta-regression with the 2 datasets (the interaction exploratory ES:dataset) as a Fixed Effect
 # y is the multi-lab effect size of a project i
-# fixed effects: exploratory es and dataset
-# random effects: project
+# Fixed effects: exploratory ES and its interaction with dataset (no dataset main effect).
+# Random effect: between-study variance tau2, inherited from the meta-analysis object m_gen
 # Dataset here is as a factor that explains why effects differ
 # Note: in meta-regression the random effects are inherited from the meta-analysis object (m_gen)
 # they won't appear as (1|effect) like in generalized linear models
@@ -2149,13 +2152,27 @@ m_reg <- metareg(m_gen, ~ exploratory_es + exploratory_es: dataset - 1)
 
 summary(m_reg)
 
+m_reg <- metareg(m_gen, ~ exploratory_es + exploratory_es:G - 1)
 
 # Extract model results
 reg_table <- as.data.table(coef(summary(m_reg)), keep.rownames = "term")
 
 # Compute effective DECIDE slope (sum of both coefficients)
-decide_slope <- reg_table[1, estimate] + reg_table[2, estimate]
-decide_se    <- sqrt(reg_table[1, se]^2 + reg_table[2, se]^2)  # approximate SE
+# decide_slope <- reg_table[1, estimate] + reg_table[2, estimate]
+# decide_se    <- sqrt(reg_table[1, se]^2 + reg_table[2, se]^2)  # approximate SE
+
+# take the 2×2 variance-covariance matrix of the coefficients
+# the diagonal have the variances of beta 1 and beta 2, 
+# the off-diagonal have their covariance
+V <- vcov(m_reg)
+
+decide_slope <- sum(coef(m_reg))
+
+# decide SE is sqrt of the variance of the sum beta1 + beta2
+# so variance is Var(Beta1) + Var(beta2) + 2Cov(beta1 , beta2)
+# these terms can be taken from the vcov matrix 
+decide_se    <- sqrt(V[1,1] + V[2,2] + 2 * V[1,2]) # Note. if the formula changes this should also be changed or use matrix multiplication %*% to generalize
+
 decide_z     <- decide_slope / decide_se
 decide_p     <- 2 * pnorm(abs(decide_z), lower.tail = FALSE)
 decide_ci_lb <- decide_slope - 1.96 * decide_se
@@ -2176,9 +2193,9 @@ reg_table <- rbind(reg_table, derived_row)
 
 # Clean up term names
 reg_table[, term := c(
-  "Exploratory ES — eCS slope",
-  "Exploratory ES × pCS (slope difference)",
-  "Exploratory ES — pCS effective slope"
+  "eCS slope (β₁)",
+  "Slope difference, pCS vs eCS (β₂)",
+  "pCS effective slope (β₁ + β₂)"
 )]
 
 # Store formatted table
@@ -2187,7 +2204,7 @@ reg_table_formatted <- reg_table[, .(
   β        = estimate,
   SE       = se,
   z        = zval,
-  p        = pval,
+  p        = ifelse(pval < 0.001, sprintf("%.2e", pval), sprintf("%.3f", pval)), # sprintf turns a number to exp when under 0,001 otherwise txt with 3 decimals
   `95% CI` = paste0("[", round(ci.lb, 2), ", ", round(ci.ub, 2), "]")
 )]
 
@@ -2210,7 +2227,7 @@ reg_table_formatted |>
     general = paste0(
       "Test of moderators: QM(df = 2) = ", round(m_reg$QM, 2),
       ", p < 0.001. Model fitted without intercept. ",
-      "Effective Confirmatory slope computed as sum of coefficients with approximate SE."
+      "Effective pCS slope computed as the sum of the coefficients, with SE from the model variance-covariance matrix."
     ),
     general_title = ""
   ) |>
@@ -2223,6 +2240,64 @@ write.table(
   row.names = FALSE,
   quote     = FALSE
 )
+
+# Sensitivity analysis
+# Check if with KH adjustment the slope difference is still significant 
+# (this might be relevant because Wald test could be too optimistic with n=19)
+# KH uses t-test, using the same model as m_reg; only the test changes
+m_knha <- rma(yi   = multi_lab_es,
+              sei  = multi_lab_se,
+              mods = ~ exploratory_es + exploratory_es:G - 1,
+              data = es_dt,
+              method = "REML",
+              test   = "knha")    # Knapp-Hartung adjustment
+
+summary(m_knha) 
+# exploratory_es:G is the beta2 (slope difference) and it's still significant
+
+
+### Plot meta-regression
+
+# Bubble size = weight in the random-effects meta-regression
+es_dt[, weight := 1 / (multi_lab_se^2 + m_reg$tau2)]
+es_dt[, Dataset := factor(fifelse(G == 1, "pCS", "eCS"), levels = c("pCS", "eCS"))]
+
+# Fitted lines with 95% CI bands, one per dataset
+x_seq <- seq(min(es_dt$exploratory_es), max(es_dt$exploratory_es), length.out = 100)
+pred_line <- function(g) {
+  p <- predict(m_reg, newmods = cbind(x_seq, x_seq * g))
+  data.table(x = x_seq, y = p$pred, lo = p$ci.lb, hi = p$ci.ub,
+             Dataset = ifelse(g == 1, "pCS", "eCS"))
+}
+lines_dt <- rbind(pred_line(0), pred_line(1))
+lines_dt[, Dataset := factor(Dataset, levels = c("pCS", "eCS"))]
+
+cols <- c(pCS = "#00AFBB", eCS = "#E7B800")
+
+meta_reg_plot <- ggplot() +
+  geom_hline(yintercept = 0, colour = "grey85") +
+  geom_vline(xintercept = 0, colour = "grey85") +
+  geom_abline(slope = 1, intercept = 0, linetype = "dotted") +          # no reduction
+  geom_ribbon(data = lines_dt, aes(x, ymin = lo, ymax = hi, fill = Dataset),
+              alpha = 0.15) +
+  geom_line(data = lines_dt, aes(x, y, colour = Dataset), linewidth = 1) +
+  geom_point(data = es_dt,
+             aes(exploratory_es, multi_lab_es, size = weight,
+                 colour = Dataset, shape = Dataset), alpha = 0.8) +
+  scale_colour_manual(values = cols) +
+  scale_fill_manual(values = cols, guide = "none") +
+  scale_shape_manual(values = c(pCS = 15, eCS = 17)) +
+  scale_size_continuous(range = c(2, 7), guide = "none") +
+  annotate("text", x = 3.2, y = 0.443 * 3.2, vjust = -0.8, size = 3.5,
+           label = "eCS: slope 0.44", colour = "#B38A00") +
+  annotate("text", x = 3.2, y = 0.139 * 3.2, vjust = 1.8, size = 3.5,
+           label = "pCS: slope 0.14", colour = "#008A93") +
+  labs(x = "Exploratory Hedges' g", y = "Confirmatory Hedges' g (pooled)",
+       colour = NULL, shape = NULL) +
+  theme_prism()
+
+meta_reg_plot
+
 
 #### P-value plots________________________####
 
@@ -3887,7 +3962,7 @@ decomp_ext <- decomp_ext[plot_id != 2]
 
 decomp_ext[, total_shrinkage := abs(g_exp) - abs(g_conf)]
 
-# All 7 coalition |g| values
+# All 8 coalition |g| values
 decomp_ext[, `:=`(
   g0    = abs(g_exp),
   
@@ -4151,12 +4226,14 @@ set(ext_long_signed, j = "plot_id", value = factor(ext_long_signed$plot_id, leve
 set(ext_long_signed, j = "component", value = factor(ext_long_signed$component,
                                                      levels = c("Control stability", "Treatment response", "Variance inflation")))
 
+comparison_dt_ext[, plot_id_plot := factor(plot_id, levels = levels(ext_long_signed$plot_id))]
+
 p_shapley_ext_signed <- ggplot(ext_long_signed, aes(x = phi, y = plot_id, fill = component)) +
   geom_col(position = "stack", width = 0.7) +
   geom_point(
     data = comparison_dt_ext,
     aes(x = total_shrinkage_fixed,
-        y = factor(plot_id, levels = levels(ext_long_signed$plot_id)),
+        y = plot_id_plot,
         fill = "Total shrinkage", shape = "Total shrinkage"),
     inherit.aes = FALSE,
     size = 2.5,
